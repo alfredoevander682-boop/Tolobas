@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <title>Controle de Caminhão - Cold Chain</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css"/>
+  <script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+  <script src="https://kit.fontawesome.com/a81368914c.js" crossorigin="anonymous"></script>
+
+  <style>
+    @keyframes pulse-red {
+      0%, 100% { background-color: #fee2e2; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { background-color: #fecaca; box-shadow: 0 0 20px 10px rgba(239, 68, 68, 0.5); }
+    }
+    @keyframes pulse-orange {
+      0%, 100% { background-color: #ffedd5; box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.7); }
+      50% { background-color: #fed7aa; box-shadow: 0 0 15px 8px rgba(249, 115, 22, 0.5); }
+    }
+    @keyframes pulse-purple {
+      0%, 100% { background-color: #f3e8ff; box-shadow: 0 0 0 0 rgba(147, 51, 234, 0.7); }
+      50% { background-color: #e9d5ff; box-shadow: 0 0 15px 8px rgba(147, 51, 234, 0.5); }
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); }
+      20%, 40%, 60%, 80% { transform: translateX(5px); }
+    }
+
+    .alerta-fumaça { animation: pulse-orange 2s infinite, blink 1s infinite; border: 4px solid #f97316 !important; }
+    .alerta-ar { animation: pulse-purple 2s infinite, blink 1s infinite; border: 4px solid #9333ea !important; }
+    .alerta-crítico { animation: pulse-red 1s infinite, shake 0.5s infinite; border: 6px solid #dc2626 !important; }
+    .alerta-intrusao { animation: pulse-red 0.8s infinite, shake 0.3s infinite; border: 8px solid #7f1d1d !important; background: linear-gradient(135deg, #dc2626, #991b1b) !important; color: white !important; }
+
+    .banner-alerta {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 9999;
+      padding: 20px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 1.5rem;
+      display: none;
+    }
+    .banner-fumaça { background: linear-gradient(90deg, #ff6b35, #f97316, #ff6b35); color: white; animation: blink 1s infinite; }
+    .banner-ar { background: linear-gradient(90deg, #7c3aed, #9333ea, #7c3aed); color: white; animation: blink 1s infinite; }
+    .banner-crítico { background: linear-gradient(90deg, #dc2626, #ef4444, #dc2626); color: white; animation: blink 0.5s infinite, shake 0.3s infinite; text-transform: uppercase; }
+    .banner-intrusao { background: linear-gradient(90deg, #7f1d1d, #dc2626, #991b1b, #dc2626, #7f1d1d); color: white; animation: blink 0.3s infinite, shake 0.2s infinite; text-transform: uppercase; border-bottom: 5px solid #fbbf24; }
+
+    .distancia-box {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 15px;
+      border-radius: 10px;
+      text-align: center;
+      font-size: 1.2rem;
+      font-weight: bold;
+      margin-bottom: 15px;
+    }
+    .distancia-valor { font-size: 2rem; color: #fbbf24; }
+
+    .truck-marker {
+      background-color: #2563eb;
+      width: 30px;
+      height: 30px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      border: 3px solid white;
+      box-shadow: 0 0 10px rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .truck-marker::after {
+      content: "🚛";
+      font-size: 16px;
+      transform: rotate(45deg);
+    }
+
+    .status-estavel { color: #16a34a; font-weight: 600; }
+    .status-alerta { color: #dc2626; font-weight: 700; animation: blink 1s infinite; }
+
+    #login-screen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: linear-gradient(135deg, #1e3a8a 0%, #1e40af 50%, #3b82f6 100%);
+      z-index: 100000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .login-box {
+      background: white;
+      padding: 40px;
+      border-radius: 20px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      max-width: 450px;
+      width: 90%;
+      text-align: center;
+    }
+
+    .login-icon {
+      font-size: 70px;
+      color: #1e40af;
+      margin-bottom: 20px;
+    }
+
+    .login-input {
+      width: 100%;
+      padding: 15px;
+      border: 3px solid #e5e7eb;
+      border-radius: 10px;
+      font-size: 18px;
+      margin-bottom: 20px;
+      transition: all 0.3s;
+      text-align: center;
+      letter-spacing: 2px;
+    }
+
+    .login-input:focus {
+      outline: none;
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+    }
+
+    .login-btn {
+      width: 100%;
+      padding: 15px;
+      background: linear-gradient(135deg, #1e40af, #3b82f6);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.3s;
+      text-transform: uppercase;
+    }
+
+    .login-btn:hover:not(:disabled) {
+      transform: translateY(-3px);
+      box-shadow: 0 15px 30px rgba(59, 130, 246, 0.4);
+    }
+
+    .login-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .login-error {
+      color: #dc2626;
+      font-size: 15px;
+      margin-top: 15px;
+      font-weight: 600;
+      display: none;
+      padding: 10px;
+      background: #fee2e2;
+      border-radius: 8px;
+      border-left: 4px solid #dc2626;
+    }
+
+    .login-success {
+      color: #16a34a;
+      font-size: 15px;
+      margin-top: 15px;
+      font-weight: 600;
+      display: none;
+    }
+
+    #main-content {
+      display: none;
+    }
+
+    .shake {
+      animation: shake 0.5s;
+    }
+  </style>
+</head>
+
+<body class="bg-gray-100">
+
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-icon">
+      <i class="fas fa-shield-alt"></i>
+    </div>
+    <h2 class="text-3xl font-bold text-gray-800 mb-2">Acesso Restrito</h2>
+    <p class="text-gray-600 mb-6 text-lg">Sistema de Monitoramento Cold Chain</p>
+
+    <div class="bg-blue-50 p-4 rounded-lg mb-6 text-left">
+      <p class="text-sm text-blue-800">
+        <i class="fas fa-info-circle mr-2"></i>
+        <strong>Segurança:</strong> Apenas pessoal autorizado pode acessar este sistema. Digite a chave de acesso fornecida.
+      </p>
+    </div>
+
+    <div class="mb-4">
+      <label class="block text-left text-sm font-bold text-gray-700 mb-2 uppercase tracking-wide">Chave de Acesso (API Key)</label>
+      <input
+        type="password"
+        id="api-key-input"
+        class="login-input"
+        placeholder="••••••••••••••••"
+        autocomplete="off"
+        maxlength="30"
+      >
+    </div>
+
+    <button id="login-btn" class="login-btn" onclick="verificarLogin()">
+      <i class="fas fa-unlock mr-2"></i>Acessar Sistema
+    </button>
+
+    <p id="login-error" class="login-error">
+      <i class="fas fa-times-circle mr-2"></i>Chave de acesso incorreta. Acesso negado.
+    </p>
+
+    <p id="login-success" class="login-success">
+      <i class="fas fa-check-circle mr-2"></i>Verificando acesso...
+    </p>
+
+    <p class="text-xs text-gray-400 mt-6">
+      © 2024 Cold Chain Angola - Grupo Carrinho<br>
+      Tentativas restantes: <span id="tentativas">3</span>
+    </p>
+  </div>
+</div>
+
+<div id="main-content">
+
+<div id="banner-fumaça" class="banner-alerta banner-fumaça">
+  ⚠️ ATENÇÃO: Indícios de Fumaça, GPL ou Odores Detectados ⚠️
+</div>
+<div id="banner-ar" class="banner-alerta banner-ar">
+  ⚠️ ATENÇÃO: Qualidade do Ar Comprometida ⚠️
+</div>
+<div id="banner-crítico" class="banner-alerta banner-crítico">
+  🚨 ALERTA CRÍTICO: Níveis Perigosos Detectados 🚨<br>
+  <span style="font-size: 1rem;">Risco de Incêndio, Vazamento ou Ar Tóxico!</span>
+</div>
+<div id="banner-intrusao" class="banner-alerta banner-intrusao">
+  🚨🚨🚨 ALERTA DE SEGURANÇA: PORTA FORÇADA SEM AUTORIZAÇÃO! 🚨🚨🚨<br>
+  <span style="font-size: 1.1rem;">Intrusão detetada - verificar carga imediatamente!</span>
+</div>
+
+<header class="bg-gradient-to-r from-blue-700 to-blue-900 text-white p-6 shadow relative">
+  <h1 class="text-2xl font-bold"><i class="fas fa-truck mr-2"></i>Sistema de Monitoramento do Caminhão</h1>
+  <p class="text-sm mt-1">Grupo Carrinho - Cold Chain Angola</p>
+  <button onclick="logout()" class="absolute top-6 right-6 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm font-bold transition">
+    <i class="fas fa-sign-out-alt mr-2"></i>Sair do Sistema
+  </button>
+</header>
+
+<div id="status-conexao" class="bg-yellow-100 text-yellow-800 p-2 text-center font-semibold">
+  🟡 Aguardando conexão com o camião...
+</div>
+
+<section class="p-6 grid md:grid-cols-2 gap-6">
+  <div id="formulario" class="bg-white p-6 rounded-xl shadow">
+    <h2 class="font-semibold mb-4 text-xl"><i class="fas fa-user mr-2"></i>Motorista e Destino</h2>
+
+    <label class="block text-sm font-medium mb-1">Nome do Motorista</label>
+    <input id="nome-motorista" class="w-full border p-2 mb-3 rounded bg-gray-50" placeholder="Ex: João Manuel">
+
+    <label class="block text-sm font-medium mb-1">Bilhete de Identidade</label>
+    <input id="bi-motorista" class="w-full border p-2 mb-3 rounded bg-gray-50" placeholder="Ex: 004985764LA049">
+
+    <label class="block text-sm font-medium mb-1">Destino</label>
+    <select id="destino" class="w-full border p-2 mb-3 rounded bg-gray-50"></select>
+
+    <label class="block text-sm font-medium mb-1">Tipo de Carga</label>
+    <select id="tipo-carga" class="w-full border p-2 mb-4 rounded bg-gray-50 bg-green-50 font-semibold text-green-800">
+      <option value="vegetais">🥬 Vegetais</option>
+    </select>
+
+    <button id="confirmar-saida" class="bg-green-600 hover:bg-green-700 text-white w-full p-3 rounded font-bold transition text-lg">
+      <i class="fas fa-play mr-2"></i>Confirmar Saída
+    </button>
+  </div>
+</section>
+
+<main id="dashboard" class="p-6 grid md:grid-cols-3 gap-6 opacity-50 pointer-events-none">
+
+  <div class="distancia-box col-span-3">
+    <p><i class="fas fa-route mr-2"></i>Distância até ao destino</p>
+    <span id="distancia-valor" class="distancia-valor">-- km</span>
+    <p class="text-sm mt-2" id="tempo-chegada">Tempo estimado: --</p>
+    <p class="text-xs text-gray-300 mt-1">(Considerando condições de estrada angolanas)</p>
+  </div>
+
+  <div class="bg-gradient-to-br from-red-100 to-red-200 p-4 rounded-xl shadow" id="box-temp-caixa">
+    <p class="font-semibold text-gray-700"><i class="fas fa-thermometer-half mr-2"></i>Temperatura da Caixa</p>
+    <span id="temp-caixa" class="text-2xl font-bold">--°C</span>
+    <p id="alerta-temp" class="text-xs text-red-600 hidden font-bold mt-2">⚠️ Temperatura crítica!</p>
+  </div>
+
+  <div class="bg-gradient-to-br from-orange-100 to-orange-200 p-4 rounded-xl shadow">
+    <p class="font-semibold text-gray-700"><i class="fas fa-truck mr-2"></i>Temperatura Interna</p>
+    <span id="temp-caminhao" class="text-2xl font-bold">--°C</span>
+  </div>
+
+  <div class="bg-gradient-to-br from-blue-100 to-blue-200 p-4 rounded-xl shadow">
+    <p class="font-semibold text-gray-700"><i class="fas fa-tint mr-2"></i>Umidade</p>
+    <span id="umidade" class="text-2xl font-bold">--%</span>
+  </div>
+
+  <div class="bg-white p-4 rounded-xl shadow col-span-2" id="box-porta">
+    <p class="font-semibold mb-2 text-lg"><i class="fas fa-door-open mr-2"></i>Estado da Porta</p>
+    <p id="estado-porta" class="text-green-600 font-bold mb-2 text-xl">--</p>
+    <p id="estado-servo" class="text-sm text-gray-600 mb-3 font-medium">Servo: --</p>
+
+    <div id="alerta-intrusao-box" class="hidden mt-3 p-4 rounded bg-red-900 text-white border-4 border-yellow-400">
+      <p class="font-bold text-center text-lg"><i class="fas fa-exclamation-triangle mr-2"></i>INTRUSÃO DETETADA!</p>
+      <p class="text-center text-sm mt-1">Porta aberta sem autorização - Servo trancado</p>
+    </div>
+
+    <div class="flex gap-4 mt-3">
+      <button id="abrir-porta" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded font-bold transition" onclick="comandarPorta('travar')">
+        <i class="fas fa-lock-open mr-2"></i>Abrir Porta
+      </button>
+      <button id="fechar-porta" class="flex-1 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded font-bold transition" onclick="comandarPorta('destravar')">
+        <i class="fas fa-lock mr-2"></i>Fechar Porta
+      </button>
+    </div>
+    <!-- ✅ REMOVIDO: Elemento de status do comando removido -->
+  </div>
+
+  <div class="bg-white p-4 rounded-xl shadow" id="box-gas">
+    <p class="font-semibold text-lg"><i class="fas fa-wind mr-2"></i>Qualidade do Ar</p>
+
+    <div class="mt-3 p-3 rounded bg-green-50 border border-green-200" id="status-mq2-box">
+      <p class="font-semibold text-sm text-gray-700">Sensor MQ-2 (Fumaça/GPL)</p>
+      <p id="status-mq2" class="status-estavel mt-1"><i class="fas fa-check-circle mr-1"></i>Estável</p>
+    </div>
+
+    <div class="mt-2 p-3 rounded bg-green-50 border border-green-200" id="status-mq135-box">
+      <p class="font-semibold text-sm text-gray-700">Sensor MQ-135 (Qualidade do Ar)</p>
+      <p id="status-mq135" class="status-estavel mt-1"><i class="fas fa-check-circle mr-1"></i>Estável</p>
+    </div>
+
+    <div id="alerta-gas-box" class="hidden mt-3 p-3 rounded bg-orange-100 border-2 border-orange-500">
+      <p class="text-orange-800 font-bold text-center"><i class="fas fa-exclamation-triangle mr-1"></i>ODOR INDESEJADO DETETADO</p>
+    </div>
+    <div id="alerta-ar-box" class="hidden mt-3 p-3 rounded bg-purple-100 border-2 border-purple-500">
+      <p class="text-purple-800 font-bold text-center"><i class="fas fa-exclamation-triangle mr-1"></i>AR COMPROMETIDO</p>
+    </div>
+    <div id="alerta-gas-critico" class="hidden mt-3 p-4 rounded bg-red-100 border-4 border-red-600">
+      <p class="text-red-800 font-bold text-center text-lg"><i class="fas fa-radiation mr-2"></i>NÍVEL CRÍTICO</p>
+    </div>
+  </div>
+
+  <div class="bg-white p-4 rounded-xl shadow">
+    <p class="font-semibold text-lg"><i class="fas fa-snowflake mr-2"></i>Refrigeração</p>
+    <p id="cooler-status" class="text-lg font-bold text-gray-600">--</p>
+  </div>
+
+  <div class="bg-white p-4 rounded-xl shadow col-span-3">
+    <p class="font-semibold mb-2 text-lg"><i class="fas fa-map mr-2"></i>Localização e Trajeto</p>
+    <div id="map" class="h-96 rounded"></div>
+    <div class="flex justify-between text-sm text-gray-500 mt-2">
+      <span><i class="fas fa-truck mr-1"></i>Origem: Posição atual do camião</span>
+      <span><i class="fas fa-flag-checkered mr-1"></i>Destino: <span id="destino-display">--</span></span>
+    </div>
+  </div>
+
+</main>
+
+</div>
+
+<script>
+// ============================================
+// CONFIGURAÇÃO DE SEGURANÇA - API KEY NO BACKEND
+// ============================================
+
+let API_KEY = '';
+let tentativasRestantes = 3;
+let acessoLiberado = false;
+
+// ============================================
+// SISTEMA DE LOGIN - VALIDAÇÃO NO BACKEND
+// ============================================
+
+async function verificarLogin() {
+  const input = document.getElementById('api-key-input');
+  const btn = document.getElementById('login-btn');
+  const errorMsg = document.getElementById('login-error');
+  const successMsg = document.getElementById('login-success');
+  const inputKey = input.value.trim();
+
+  if (!inputKey) {
+    errorMsg.innerHTML = '<i class="fas fa-times-circle mr-2"></i>Digite a chave de acesso!';
+    errorMsg.style.display = 'block';
+    input.classList.add('shake');
+    setTimeout(() => input.classList.remove('shake'), 500);
+    return;
+  }
+
+  btn.disabled = true;
+  errorMsg.style.display = 'none';
+  successMsg.style.display = 'block';
+  successMsg.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Verificando credenciais no servidor...';
+
+  try {
+    const response = await fetch(`${API_URL}/api/auth/verificar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: inputKey })
+    });
+
+    const resultado = await response.json();
+
+    if (response.ok && resultado.status === 'autorizado') {
+      API_KEY = inputKey;
+      successMsg.innerHTML = '<i class="fas fa-check-circle mr-2"></i>Acesso autorizado! Bem-vindo.';
+      successMsg.style.color = '#16a34a';
+
+      setTimeout(() => {
+        liberarAcesso();
+      }, 800);
+
+    } else {
+      tentativasRestantes--;
+      document.getElementById('tentativas').textContent = tentativasRestantes;
+
+      btn.disabled = false;
+      successMsg.style.display = 'none';
+      errorMsg.style.display = 'block';
+
+      input.classList.add('shake');
+      input.style.borderColor = '#dc2626';
+
+      setTimeout(() => {
+        input.classList.remove('shake');
+        input.style.borderColor = '#e5e7eb';
+      }, 500);
+
+      if (tentativasRestantes <= 0) {
+        errorMsg.innerHTML = '<i class="fas fa-ban mr-2"></i>Acesso bloqueado! Contate o administrador.';
+        btn.disabled = true;
+        input.disabled = true;
+      } else {
+        errorMsg.innerHTML = `<i class="fas fa-times-circle mr-2"></i>${resultado.erro || 'Chave incorreta'}. Tentativas restantes: ${tentativasRestantes}`;
+        input.value = '';
+        input.focus();
+      }
+    }
+
+  } catch (error) {
+    btn.disabled = false;
+    successMsg.style.display = 'none';
+    errorMsg.style.display = 'block';
+    errorMsg.innerHTML = '<i class="fas fa-wifi mr-2"></i>Erro de conexão com o servidor. Tente novamente.';
+    console.error('Erro no login:', error);
+  }
+}
+
+function liberarAcesso() {
+  acessoLiberado = true;
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('main-content').style.display = 'block';
+  inicializarSistema();
+}
+
+function logout() {
+  API_KEY = '';
+  location.reload();
+}
+
+document.getElementById('api-key-input')?.addEventListener('keypress', function(e) {
+  if (e.key === 'Enter') verificarLogin();
+});
+
+// ============================================
+// SISTEMA PRINCIPAL (só funciona após login)
+// ============================================
+
+const API_URL = window.location.origin;
+let corridaConfirmada = false;
+let markerCaminhao = null;
+let markerDestino = null;
+let map;
+let rota = null;
+let intervaloAtualizacao = null;
+let destinoSelecionado = null;
+let ultimaPosicao = null;
+let primeiroTrajeto = true;
+let rotaCriada = false;
+
+const provincias = {
+  Bengo: [-9.1, 13.7], Benguela: [-12.58, 13.40], Bié: [-12.6, 17.4],
+  Cabinda: [-5.56, 12.19], "Cuando Cubango": [-15.1, 19.3],
+  "Cuanza Norte": [-9.2, 14.9], "Cuanza Sul": [-10.4, 14.3],
+  Cunene: [-16.3, 16.1], Huambo: [-12.77, 15.73], Huíla: [-14.92, 13.49],
+  Luanda: [-8.83, 13.24], "Lunda Norte": [-8.5, 20.6],
+  "Lunda Sul": [-9.5, 20.3], Malanje: [-9.54, 16.34],
+  Moxico: [-11.8, 20.9], Namibe: [-15.2, 12.1],
+  Uíge: [-7.61, 15.06], Zaire: [-6.27, 14.24]
+};
+
+function inicializarSistema() {
+  const destinoSelect = document.getElementById("destino");
+  Object.keys(provincias).forEach(p => {
+    destinoSelect.innerHTML += `<option value="${p}">${p}</option>`;
+  });
+
+  initMap();
+
+  document.getElementById("confirmar-saida").onclick = () => {
+    destinoSelecionado = destinoSelect.value;
+    if (!destinoSelecionado) {
+      alert("Por favor, selecione um destino!");
+      return;
+    }
+
+    corridaConfirmada = true;
+    document.getElementById("dashboard").classList.remove("opacity-50", "pointer-events-none");
+    document.getElementById("formulario").classList.add("opacity-50", "pointer-events-none");
+
+    intervaloAtualizacao = setInterval(buscarDados, 5000);
+    buscarDados();
+
+    alert(`🚛 Saída confirmada!\nDestino: ${destinoSelecionado}\nCarga: Vegetais\nMonitoramento iniciado.`);
+  };
+}
+
+const truckIcon = L.divIcon({
+  className: 'truck-marker',
+  iconSize: [30, 30],
+  iconAnchor: [15, 15],
+  popupAnchor: [0, -15]
+});
+
+function initMap() {
+  map = L.map('map', {
+    center: [-12.5, 18.5],
+    zoom: 6,
+    zoomControl: true,
+    scrollWheelZoom: false
+  });
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+}
+
+function atualizarTrajeto() {
+  if (!destinoSelecionado || !ultimaPosicao) return;
+
+  if (!rotaCriada) {
+    rota = L.Routing.control({
+      waypoints: [
+        L.latLng(ultimaPosicao.lat, ultimaPosicao.lng),
+        L.latLng(provincias[destinoSelecionado][0], provincias[destinoSelecionado][1])
+      ],
+      addWaypoints: false,
+      show: false,
+      routeWhileDragging: false,
+      fitSelectedRoutes: false,
+      lineOptions: { styles: [{color: '#3b82f6', opacity: 0.8, weight: 5}] },
+      createMarker: function() { return null; }
+    }).addTo(map);
+
+    if (!markerDestino) {
+      markerDestino = L.marker([
+        provincias[destinoSelecionado][0],
+        provincias[destinoSelecionado][1]
+      ]).addTo(map);
+      markerDestino.bindPopup(`📍 Destino: ${destinoSelecionado}`).openPopup();
+    }
+
+    document.getElementById('destino-display').textContent = destinoSelecionado;
+
+    const bounds = L.latLngBounds([
+      [ultimaPosicao.lat, ultimaPosicao.lng],
+      [provincias[destinoSelecionado][0], provincias[destinoSelecionado][1]]
+    ]);
+    map.fitBounds(bounds, { padding: [50, 50] });
+
+    rotaCriada = true;
+  }
+
+  if (rota && ultimaPosicao) {
+    rota.setWaypoints([
+      L.latLng(ultimaPosicao.lat, ultimaPosicao.lng),
+      L.latLng(provincias[destinoSelecionado][0], provincias[destinoSelecionado][1])
+    ]);
+  }
+}
+
+function calcularDistancia(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLon/2) * Math.sin(dLon/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R * c;
+}
+
+function estimarTempo(distanciaKm) {
+  const velocidadeMedia = 40;
+  const horas = distanciaKm / velocidadeMedia;
+  const horasInt = Math.floor(horas);
+  const minutos = Math.round((horas - horasInt) * 60);
+  const margemImprevistos = Math.floor(distanciaKm / 100) * 15;
+  const minutosTotais = minutos + margemImprevistos;
+  const horasFinais = horasInt + Math.floor(minutosTotais / 60);
+  const minutosFinais = minutosTotais % 60;
+
+  if (horasFinais > 0) {
+    return `${horasFinais}h ${minutosFinais}min`;
+  } else {
+    return `${minutosFinais} minutos`;
+  }
+}
+
+async function buscarDados() {
+  if (!corridaConfirmada) return;
+
+  try {
+    const response = await fetch(`${API_URL}/api/telemetria/ultimo`);
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const dados = await response.json();
+    atualizarDashboard(dados);
+
+    document.getElementById('status-conexao').className = 'bg-green-100 text-green-800 p-2 text-center font-semibold';
+    document.getElementById('status-conexao').innerHTML = '🟢 Camião conectado';
+  } catch (error) {
+    document.getElementById('status-conexao').className = 'bg-red-100 text-red-800 p-2 text-center font-semibold';
+    document.getElementById('status-conexao').innerHTML = '🔴 Erro de conexão';
+    console.error('Erro ao buscar dados:', error);
+  }
+}
+
+// ✅ CORRIGIDO: Envia comando silenciosamente - ZERO mensagens na tela
+async function comandarPorta(acao) {
+  try {
+    await fetch(`${API_URL}/api/comando/porta`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ acao: acao })
+    });
+    // ✅ Nada é exibido na tela - comando enviado silenciosamente
+  } catch (error) {
+    console.error('Erro no comando:', error);
+  }
+}
+
+function atualizarDashboard(dados) {
+  const tempBME = dados.temp_bme;
+  const tempDS = dados.temp_ds;
+  const humidade = dados.humidade;
+
+  document.getElementById('temp-caixa').textContent = tempBME === -999 ? 'Erro' : `${tempBME.toFixed(1)}°C`;
+  document.getElementById('temp-caminhao').textContent = tempDS === -999 ? 'N/A' : `${tempDS.toFixed(1)}°C`;
+  document.getElementById('umidade').textContent = humidade === -999 ? 'Erro' : `${humidade.toFixed(0)}%`;
+
+  const alertaTemp = document.getElementById('alerta-temp');
+  const boxTempCaixa = document.getElementById('box-temp-caixa');
+  if (tempBME > 35) {
+    alertaTemp.classList.remove('hidden');
+    boxTempCaixa.classList.add('alerta-fumaça');
+  } else {
+    alertaTemp.classList.add('hidden');
+    boxTempCaixa.classList.remove('alerta-fumaça');
+  }
+
+  const portaAberta = dados.porta_aberta;
+  const servoPos = dados.servo_pos || 90;
+  const alertaIntrusao = dados.alerta_intrusao || false;
+
+  const estadoPorta = document.getElementById('estado-porta');
+  const estadoServo = document.getElementById('estado-servo');
+  const boxPorta = document.getElementById('box-porta');
+  const alertaIntrusaoBox = document.getElementById('alerta-intrusao-box');
+
+  if (portaAberta) {
+    estadoPorta.innerHTML = '🔓 ABERTA';
+    estadoPorta.className = 'text-red-600 font-bold mb-2 text-xl';
+  } else {
+    estadoPorta.innerHTML = '🔒 Fechada';
+    estadoPorta.className = 'text-green-600 font-bold mb-2 text-xl';
+  }
+
+  estadoServo.innerHTML = servoPos === 0 ?
+    'Servo: DESTRANCADO (0°) <span class="text-green-600">●</span>' :
+    'Servo: TRANCADO (90°) <span class="text-red-600">●</span>';
+
+  const bannerIntrusao = document.getElementById('banner-intrusao');
+  const bannerFumaça = document.getElementById('banner-fumaça');
+  const bannerAr = document.getElementById('banner-ar');
+  const bannerCritico = document.getElementById('banner-crítico');
+
+  bannerIntrusao.style.display = 'none';
+  boxPorta.classList.remove('alerta-intrusao');
+  alertaIntrusaoBox.classList.add('hidden');
+  document.body.style.paddingTop = '0';
+
+  if (alertaIntrusao) {
+    bannerIntrusao.style.display = 'block';
+    document.body.style.paddingTop = '100px';
+    bannerFumaça.style.display = 'none';
+    bannerAr.style.display = 'none';
+    bannerCritico.style.display = 'none';
+    boxPorta.classList.add('alerta-intrusao');
+    alertaIntrusaoBox.classList.remove('hidden');
+  }
+
+  const mq2 = dados.mq2;
+  const mq135 = dados.mq135;
+
+  const statusMq2 = document.getElementById('status-mq2');
+  const statusMq135 = document.getElementById('status-mq135');
+  const statusMq2Box = document.getElementById('status-mq2-box');
+  const statusMq135Box = document.getElementById('status-mq135-box');
+
+  statusMq2Box.className = 'mt-3 p-3 rounded bg-green-50 border border-green-200';
+  statusMq135Box.className = 'mt-2 p-3 rounded bg-green-50 border border-green-200';
+  statusMq2.className = 'status-estavel mt-1';
+  statusMq135.className = 'status-estavel mt-1';
+  statusMq2.innerHTML = '<i class="fas fa-check-circle mr-1"></i>Estável';
+  statusMq135.innerHTML = '<i class="fas fa-check-circle mr-1"></i>Estável';
+
+  document.getElementById('alerta-gas-box').classList.add('hidden');
+  document.getElementById('alerta-ar-box').classList.add('hidden');
+  document.getElementById('alerta-gas-critico').classList.add('hidden');
+  document.getElementById('box-gas').classList.remove('alerta-fumaça', 'alerta-ar', 'alerta-crítico');
+
+  if (!alertaIntrusao) {
+    bannerFumaça.style.display = 'none';
+    bannerAr.style.display = 'none';
+    bannerCritico.style.display = 'none';
+
+    let alertaCritico = false, alertaFumaça = false, alertaAr = false;
+
+    if (mq2 >= 350) alertaCritico = true;
+    else if (mq2 >= 290) alertaFumaça = true;
+    if (mq135 >= 2000) alertaCritico = true;
+    else if (mq135 >= 1500) alertaAr = true;
+
+    if (alertaCritico) {
+      bannerCritico.style.display = 'block';
+      document.body.style.paddingTop = '80px';
+      document.getElementById('alerta-gas-critico').classList.remove('hidden');
+      document.getElementById('box-gas').classList.add('alerta-crítico');
+
+      statusMq2Box.className = 'mt-3 p-3 rounded bg-red-100 border-2 border-red-500';
+      statusMq2.className = 'status-alerta mt-1';
+      statusMq2.innerHTML = '<i class="fas fa-radiation mr-1"></i>CRÍTICO';
+      statusMq135Box.className = 'mt-2 p-3 rounded bg-red-100 border-2 border-red-500';
+      statusMq135.className = 'status-alerta mt-1';
+      statusMq135.innerHTML = '<i class="fas fa-radiation mr-1"></i>CRÍTICO';
+
+    } else if (alertaFumaça) {
+      bannerFumaça.style.display = 'block';
+      document.body.style.paddingTop = '60px';
+      document.getElementById('alerta-gas-box').classList.remove('hidden');
+      document.getElementById('box-gas').classList.add('alerta-fumaça');
+
+      statusMq2Box.className = 'mt-3 p-3 rounded bg-orange-100 border-2 border-orange-500';
+      statusMq2.className = 'status-alerta mt-1';
+      statusMq2.innerHTML = '<i class="fas fa-exclamation-triangle mr-1"></i>ALERTA: Odor detetado';
+
+    } else if (alertaAr) {
+      bannerAr.style.display = 'block';
+      document.body.style.paddingTop = '60px';
+      document.getElementById('alerta-ar-box').classList.remove('hidden');
+      document.getElementById('box-gas').classList.add('alerta-ar');
+
+      statusMq135Box.className = 'mt-2 p-3 rounded bg-purple-100 border-2 border-purple-500';
+      statusMq135.className = 'status-alerta mt-1';
+      statusMq135.innerHTML = '<i class="fas fa-exclamation-triangle mr-1"></i>ALERTA: Ar comprometido';
+    }
+  }
+
+  const coolerLigado = dados.cooler_ligado;
+  document.getElementById('cooler-status').innerHTML = coolerLigado ?
+    '<i class="fas fa-snowflake mr-2 animate-spin"></i>❄️ LIGADO' :
+    '<i class="fas fa-power-off mr-2"></i>Desligado';
+  document.getElementById('cooler-status').className = coolerLigado ?
+    'text-lg font-bold text-blue-600' : 'text-lg font-bold text-gray-600';
+
+  const lat = dados.latitude;
+  const lng = dados.longitude;
+
+  if (lat !== -999 && lng !== -999 && lat !== 0 && lng !== 0) {
+    ultimaPosicao = { lat, lng };
+
+    if (markerCaminhao) {
+      markerCaminhao.setLatLng([lat, lng]);
+    } else {
+      markerCaminhao = L.marker([lat, lng], { icon: truckIcon }).addTo(map);
+      markerCaminhao.bindPopup('🚛 Camião').openPopup();
+    }
+
+    if (destinoSelecionado) {
+      atualizarTrajeto();
+      const distancia = calcularDistancia(lat, lng, provincias[destinoSelecionado][0], provincias[destinoSelecionado][1]);
+      document.getElementById('distancia-valor').textContent = `${distancia.toFixed(1)} km`;
+      document.getElementById('tempo-chegada').textContent = `Tempo estimado: ${estimarTempo(distancia)}`;
+    }
+  }
+}
+
+window.onbeforeunload = () => {
+  if (intervaloAtualizacao) clearInterval(intervaloAtualizacao);
+};
+</script>
+
+</body>
+</html>
